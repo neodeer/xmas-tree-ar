@@ -1,0 +1,412 @@
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from './vendor/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from './vendor/jsm/environments/RoomEnvironment.js';
+
+// ---------------- 基础三件套 ----------------
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 120);
+camera.position.set(3.9, 1.95, 4.9);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 1.08, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.0;
+controls.maxDistance = 16;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.update();
+
+// 灯光
+scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x101a14, 0.85));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+sun.position.set(3.5, 6, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -3.2; sun.shadow.camera.right = 3.2;
+sun.shadow.camera.top = 3.6;  sun.shadow.camera.bottom = -0.5;
+sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 20;
+sun.shadow.bias = -0.0008;
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0x88aaff, 0.7);
+rim.position.set(-4, 3, -3);
+scene.add(rim);
+
+// 地面（仅网页预览用；AR 里隐藏）
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(7, 64),
+  new THREE.MeshStandardMaterial({ color: 0x0d1727, roughness: 1, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------------- 模型世界 ----------------
+const world = new THREE.Group();
+scene.add(world);
+
+const MODELS = {
+  tree:      './models/tree.glb',
+  balls:     './models/balls.glb',
+  lights:    './models/lights.glb',
+  flakes:    './models/flakes.glb',
+  snowmen:   './models/snowmen.glb',
+  gifts:     './models/gifts.glb',
+  giftsOpen: './models/gifts-open.glb'
+};
+const groups = {};
+const emissiveMats = {};      // 材质名 -> [材质]
+const EMISSIVE_ORDER = ['bwarm', 'bred', 'bgreen', 'bblue', 'bwhite', 'star', 'spark'];
+
+const state = {
+  balls: true, lights: true, flakes: true, snowmen: true, gifts: true,
+  lightMode: 'steady', scale: 1, snowFall: true, giftOpen: false
+};
+
+const loader = new GLTFLoader();
+let pending = Object.keys(MODELS).length;
+const hint = document.getElementById('hint');
+hint.textContent = '加载模型…';
+
+for (const [key, url] of Object.entries(MODELS)) {
+  loader.load(url, (gltf) => {
+    const g = gltf.scene;
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01) {
+          if (!emissiveMats[m.name]) { emissiveMats[m.name] = []; }
+          m.userData.baseEmissive = m.emissive.clone();
+          emissiveMats[m.name].push(m);
+        }
+      }
+    });
+    groups[key] = g;
+    world.add(g);
+    if (--pending === 0) {
+      hint.textContent = '点下方开关给树加装饰，或点「放到实景」用手机 AR 摆进房间';
+      applyState();
+    }
+  }, undefined, (e) => {
+    hint.textContent = '模型 ' + key + ' 加载失败';
+    console.error('load fail', key, e);
+    if (--pending === 0) applyState();
+  });
+}
+
+// ---------------- 雪花粒子 ----------------
+const SNOW_N = 420;
+const snowPos = new Float32Array(SNOW_N * 3);
+const snowVel = new Float32Array(SNOW_N);
+for (let i = 0; i < SNOW_N; i++) {
+  const r = Math.sqrt(Math.random()) * 2.6;
+  const a = Math.random() * Math.PI * 2;
+  snowPos[i * 3]     = Math.cos(a) * r;
+  snowPos[i * 3 + 1] = Math.random() * 4.2;
+  snowPos[i * 3 + 2] = Math.sin(a) * r;
+  snowVel[i] = 0.18 + Math.random() * 0.32;
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
+  color: 0xffffff, size: 0.022, transparent: true, opacity: 0.9,
+  depthWrite: false, sizeAttenuation: true
+}));
+snow.frustumCulled = false;
+world.add(snow);
+
+function updateSnow(dt, t) {
+  const p = snowGeo.attributes.position.array;
+  for (let i = 0; i < SNOW_N; i++) {
+    p[i * 3 + 1] -= snowVel[i] * dt;
+    p[i * 3]     += Math.sin(t * 0.6 + i) * 0.05 * dt;
+    if (p[i * 3 + 1] < -0.05) p[i * 3 + 1] += 4.2;
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+}
+
+// ---------------- 灯光闪烁 ----------------
+function setAllEmissive(fn) {
+  EMISSIVE_ORDER.forEach((name, idx) => {
+    const list = emissiveMats[name];
+    if (!list) return;
+    const res = fn(idx, name);
+    for (const m of list) {
+      if (res.i !== undefined) m.emissiveIntensity = res.i;
+      if (res.color) m.emissive.copy(res.color);
+    }
+  });
+}
+
+function updateLights(t) {
+  switch (state.lightMode) {
+    case 'off':
+      setAllEmissive(() => ({ i: 0 }));
+      break;
+    case 'steady':
+      setAllEmissive((i, n) => ({ i: n === 'star' ? 2.0 : 1.9, color: emissiveMats[n][0].userData.baseEmissive }));
+      break;
+    case 'breathe': {
+      const k = 0.5 + 0.5 * Math.sin(t * 2.0);
+      setAllEmissive((i, n) => ({ i: 0.25 + 2.3 * k, color: emissiveMats[n][0].userData.baseEmissive }));
+      break;
+    }
+    case 'alt': {
+      const on = Math.sin(t * 5.0) > 0;
+      setAllEmissive((i, n) => {
+        if (n === 'star' || n === 'spark') return { i: 1.9, color: emissiveMats[n][0].userData.baseEmissive };
+        const lit = (i % 2 === 0) === on;
+        return { i: lit ? 2.2 : 0.15, color: emissiveMats[n][0].userData.baseEmissive };
+      });
+      break;
+    }
+    case 'flow': {
+      setAllEmissive((i, n) => {
+        if (n === 'star' || n === 'spark') return { i: 1.6, color: emissiveMats[n][0].userData.baseEmissive };
+        const s = Math.max(0, Math.sin(t * 3.2 - i * 1.15));
+        return { i: 0.15 + 2.2 * Math.pow(s, 4), color: emissiveMats[n][0].userData.baseEmissive };
+      });
+      break;
+    }
+    case 'rainbow': {
+      const c = new THREE.Color();
+      setAllEmissive((i, n) => {
+        if (n === 'star') return { i: 1.9, color: emissiveMats[n][0].userData.baseEmissive };
+        const h = ((t * 0.08) + i / 5) % 1;
+        c.setHSL(h, 1.0, 0.55);
+        return { i: 2.0, color: c.clone() };
+      });
+      break;
+    }
+    case 'twinkle': {
+      setAllEmissive((i, n) => {
+        const base = emissiveMats[n][0].userData.baseEmissive;
+        if (n === 'star' || n === 'spark') return { i: 1.4 + 0.8 * Math.sin(t * 3.1), color: base };
+        const a = Math.sin(t * (2.6 + i * 0.53) + i * 1.9);
+        const b = Math.sin(t * (7.3 + i * 0.31) + i * 3.7);
+        const v = Math.max(0, Math.abs(a * b));
+        return { i: 0.15 + 2.4 * Math.pow(v, 0.6), color: base };
+      });
+      break;
+    }
+  }
+}
+
+// ---------------- 开关 / 按钮 ----------------
+const rowToggles = document.getElementById('row-toggles');
+const rowModes = document.getElementById('row-modes');
+const rowScales = document.getElementById('row-scales');
+const rowExtra = document.getElementById('row-extra');
+
+function chip(parent, text, onClick) {
+  const b = document.createElement('button');
+  b.className = 'chip';
+  b.textContent = text;
+  b.addEventListener('click', () => onClick(b));
+  parent.appendChild(b);
+  return b;
+}
+
+const toggleDefs = [
+  ['balls', '彩球'], ['lights', '灯串'], ['flakes', '雪花片'], ['snowmen', '雪人'], ['gifts', '礼盒']
+];
+const toggleBtns = {};
+for (const [key, label] of toggleDefs) {
+  toggleBtns[key] = chip(rowToggles, label, () => {
+    state[key] = !state[key];
+    applyState();
+  });
+}
+
+const modeDefs = [
+  ['off', '关'], ['steady', '常亮'], ['breathe', '呼吸'], ['alt', '交替'],
+  ['flow', '流水'], ['rainbow', '彩虹'], ['twinkle', '闪烁']
+];
+const modeBtns = {};
+for (const [key, label] of modeDefs) {
+  modeBtns[key] = chip(rowModes, label, () => {
+    state.lightMode = key;
+    applyState();
+  });
+}
+
+const scaleSteps = [0.5, 0.75, 1, 1.5, 2];
+const scaleBtns = {};
+for (const s of scaleSteps) {
+  scaleBtns[s] = chip(rowScales, s + '×', () => {
+    state.scale = s;
+    applyState();
+  });
+}
+
+const snowBtn = chip(rowExtra, '❄ 飘雪', () => {
+  state.snowFall = !state.snowFall;
+  applyState();
+});
+const giftBtn = chip(rowExtra, '🎁 开礼物', () => {
+  state.giftOpen = !state.giftOpen;
+  applyState();
+});
+const arBtn = document.createElement('button');
+arBtn.id = 'arBtn';
+arBtn.textContent = '📷 放到实景';
+arBtn.className = 'dim';
+rowExtra.appendChild(arBtn);
+
+function applyState() {
+  for (const [key] of toggleDefs) {
+    if (toggleBtns[key]) toggleBtns[key].classList.toggle('on', state[key]);
+  }
+  for (const [key] of modeDefs) {
+    if (modeBtns[key]) modeBtns[key].classList.toggle('act', state.lightMode === key);
+  }
+  for (const s of scaleSteps) {
+    scaleBtns[s].classList.toggle('act', state.scale === s);
+  }
+  snowBtn.classList.toggle('on', state.snowFall);
+  giftBtn.classList.toggle('on', state.giftOpen);
+
+  if (groups.balls)   groups.balls.visible = state.balls;
+  if (groups.lights)  groups.lights.visible = state.lights;
+  if (groups.flakes)  groups.flakes.visible = state.flakes;
+  if (groups.snowmen) groups.snowmen.visible = state.snowmen;
+  if (groups.gifts)     groups.gifts.visible = state.gifts && !state.giftOpen;
+  if (groups.giftsOpen) groups.giftsOpen.visible = state.gifts && state.giftOpen;
+  if (groups.lights) {
+    const names = Object.keys(emissiveMats).filter(n => n !== 'star' && n !== 'spark');
+    for (const n of names) for (const m of emissiveMats[n]) {
+      // 灯珠本体跟随灯串开关；这里只同步自发光
+    }
+  }
+  snow.visible = state.snowFall;
+  world.scale.setScalar(state.scale);
+}
+
+// ---------------- WebXR AR ----------------
+let hitTestSource = null;
+let lastHit = null;
+const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.10, 0.13, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+);
+reticle.rotation.x = -Math.PI / 2;
+reticle.visible = false;
+reticle.matrixAutoUpdate = false;
+scene.add(reticle);
+const noteEl = document.getElementById('reticleNote');
+
+const controller = renderer.xr.getController(0);
+controller.addEventListener('select', () => {
+  if (lastHit) {
+    world.position.copy(lastHit);
+    world.visible = true;
+    reticle.visible = false;
+    noteEl.style.display = 'none';
+  }
+});
+scene.add(controller);
+
+async function checkAR() {
+  if (!navigator.xr) return false;
+  try { return await navigator.xr.isSessionSupported('immersive-ar'); }
+  catch (e) { return false; }
+}
+checkAR().then(ok => { if (ok) arBtn.classList.remove('dim'); });
+
+arBtn.addEventListener('click', async () => {
+  if (!(await checkAR())) {
+    alert('这台设备/浏览器不支持手机 AR。请用安卓 Chrome 打开（需支持 ARCore），并且页面必须是 HTTPS。');
+    return;
+  }
+  try {
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: document.body }
+    });
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
+
+    const viewerSpace = await session.requestReferenceSpace('viewer');
+    hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+
+    ground.visible = false;
+    controls.enabled = false;
+    world.visible = false;
+    noteEl.style.display = 'block';
+
+    session.addEventListener('end', () => {
+      hitTestSource = null;
+      reticle.visible = false;
+      ground.visible = true;
+      controls.enabled = true;
+      world.visible = true;
+      noteEl.style.display = 'none';
+    });
+  } catch (err) {
+    console.error(err);
+    alert('进入 AR 失败：' + (err && err.message ? err.message : err));
+  }
+});
+
+// ---------------- 主循环 ----------------
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+
+let last = performance.now();
+renderer.setAnimationLoop((time, frame) => {
+  const t = time / 1000;
+  const dt = Math.min(0.05, (time - last) / 1000);
+  last = time;
+
+  updateLights(t);
+  if (state.snowFall) updateSnow(dt, t);
+
+  if (renderer.xr.isPresenting) {
+    if (frame && hitTestSource) {
+      const refSpace = renderer.xr.getReferenceSpace();
+      const hits = frame.getHitTestResults(hitTestSource);
+      if (hits.length) {
+        const pose = hits[0].getPose(refSpace);
+        reticle.visible = true;
+        reticle.matrix.fromArray(pose.transform.matrix);
+        lastHit = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+      } else {
+        reticle.visible = false;
+      }
+    }
+  } else {
+    controls.update();
+  }
+
+  renderer.render(scene, camera);
+});
+
+// 帮助层
+const helpEl = document.getElementById('help');
+document.getElementById('helpBtn').addEventListener('click', () => helpEl.classList.add('show'));
+document.getElementById('helpClose').addEventListener('click', () => helpEl.classList.remove('show'));
+
+applyState();
+window.__xmas = { state, groups, scene, renderer, camera, applyState };

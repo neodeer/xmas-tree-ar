@@ -1,0 +1,6 @@
+*.log
+certs/*.key
+certs/*.csr
+certs/ca.srl
+.git/
+__pycache__/

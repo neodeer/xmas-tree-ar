@@ -1,0 +1,16 @@
+units("mm")
+# 圣诞树树体（2.1m 实物比例：桶 + 树干 + 六层旋转体树冠 + 顶星）
+bucket = cone(240,300,260,z0=0) | mat("bucket", color=(0.45,0.10,0.09), roughness=0.55)
+brim   = torus(300,20,segs=48,rings=14) | move(0,0,262) | mat("bucket", color=(0.45,0.10,0.09), roughness=0.55)
+trunk  = cyl(62,300,segs=36,z0=180) | mat("wood", color=(0.30,0.18,0.10), roughness=0.8)
+band   = torus(302,10,segs=48,rings=10) | move(0,0,120) | mat("gold", color=(0.88,0.68,0.20), metallic=0.7, roughness=0.3)
+treebody = revolve([(0,460),(620,460),(530,566),(425,671),(300,780),(560,790),(479,879),(383,968),(270,1060),(490,1070),(419,1152),(335,1235),(235,1320),(410,1330),(351,1403),(282,1475),(200,1550),(335,1560),(288,1618),(232,1676),(165,1735),(265,1745),(224,1790),(176,1834),(120,1880),(0,1900)], segs=56) | mat("pine", color=(0.05,0.36,0.16), roughness=0.72)
+star = extrude2d([(0.0,-129.8),(31.3,-43.0),(123.4,-40.1),(50.5,16.4),(76.3,105.0),(0.0,53.1),(-76.3,105.0),(-50.5,16.4),(-123.4,-40.1),(-31.3,-43.0)], -18, 18) | rot(90,0,0) | move(0,0,2000) | mat("star", color=(1.0,0.82,0.20), emissive=(1.0,0.82,0.30), roughness=0.3, metallic=0.5)
+snowcap2 = cyl(568,14,segs=56,z0=786) | mat("snowcap", color=(0.93,0.96,1.0), roughness=0.55)
+snowcap3 = cyl(498,14,segs=56,z0=1066) | mat("snowcap", color=(0.93,0.96,1.0), roughness=0.55)
+snowcap4 = cyl(418,14,segs=56,z0=1326) | mat("snowcap", color=(0.93,0.96,1.0), roughness=0.55)
+snowcap5 = cyl(343,14,segs=56,z0=1556) | mat("snowcap", color=(0.93,0.96,1.0), roughness=0.55)
+snowcap6 = cyl(273,14,segs=56,z0=1741) | mat("snowcap", color=(0.93,0.96,1.0), roughness=0.55)
+tree = bucket | add(brim) | add(trunk) | add(band) | add(treebody) | add(star)
+tree = tree | add(snowcap2) | add(snowcap3) | add(snowcap4) | add(snowcap5) | add(snowcap6)
+export = tree
