@@ -20,10 +20,10 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
 const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 120);
-camera.position.set(3.9, 1.95, 4.9);
+camera.position.set(3.6, 2.9, 5.9);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 1.08, 0);
+controls.target.set(0, 0.72, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 1.0;
@@ -92,7 +92,8 @@ function rebuildEmissive() {
 const state = {
   tree: 'manual',
   balls: true, lights: true, flakes: true, snowmen: true, gifts: true,
-  lightMode: 'steady', scale: 1, snowFall: true, giftOpen: false
+  lightMode: 'steady', scale: 1, snowFall: true, giftOpen: false,
+  animal: 'dog'
 };
 
 const loader = new GLTFLoader();
@@ -464,6 +465,77 @@ async function selectTree(key) {
   applyState();
 }
 
+// ---------------- 雪地小动物（小狗/小猫/狐狸/兔子/企鹅，带动画） ----------------
+const ANIMAL_SRC = {
+  dog: { url: './models/animals/shiba.glb', label: '柴犬' },
+  cat: { url: './models/animals/cat.glb', label: '小猫' },
+  fox: { url: './models/animals/fox.glb', label: '狐狸' },
+  rabbit: { url: './models/animals/rabbit.glb', label: '兔子' },
+  penguin: { url: './models/animals/penguin.glb', label: '企鹅' }
+};
+const animalHolder = new THREE.Group();
+world.add(animalHolder);
+const animalCache = {};
+function loadAnimal(key) {
+  return new Promise((resolve, reject) => {
+    if (animalCache[key]) { resolve(animalCache[key]); return; }
+    if (!ANIMAL_SRC[key]) { reject(new Error('unknown animal')); return; }
+    hint.textContent = '正在加载小动物…';
+    loader.load(ANIMAL_SRC[key].url, (gltf) => {
+      const g = gltf.scene;
+      // 归一化高度 0.46m，脚底贴地
+      let box = new THREE.Box3().setFromObject(g);
+      const size = new THREE.Vector3(); box.getSize(size);
+      const sc = 0.62 / Math.max(size.x || 1, size.y || 1, size.z || 1);
+      g.scale.setScalar(sc);
+      box.setFromObject(g);
+      g.position.y -= box.min.y;
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.receiveShadow = false;
+        o.frustumCulled = false;
+      });
+      const wrap = new THREE.Group();
+      wrap.add(g);
+      wrap.position.set(0.88, 0, 0.64);
+      wrap.rotation.y = -0.55;
+      wrap.visible = false;
+      animalHolder.add(wrap);
+      let mixer = null;
+      if (gltf.animations && gltf.animations.length) {
+        mixer = new THREE.AnimationMixer(g);
+        const clips = gltf.animations;
+        const clip = clips.find((c) => /sit/i.test(c.name)) || clips.find((c) => /idle/i.test(c.name)) ||
+                     clips.find((c) => /stand/i.test(c.name)) || clips[0];
+        const act = mixer.clipAction(clip);
+        act.play();
+      }
+      const rec = { wrap, mixer, clips: gltf.animations.map((c) => c.name) };
+      animalCache[key] = rec;
+      if (state.animal === key) { wrap.visible = true; }
+      hint.textContent = '单指拖动或点 ⟲⟳ 旋转 · 下方开关加挂件 · 点「放到实景」进 AR';
+      resolve(rec);
+    }, undefined, (e) => {
+      hint.textContent = '小动物加载失败';
+      console.error(e);
+      reject(e);
+    });
+  });
+}
+async function selectAnimal(key) {
+  state.animal = key;
+  if (key) {
+    try { await loadAnimal(key); } catch (err) { state.animal = 'none'; applyState(); return; }
+  }
+  applyState();
+}
+const rowAnimals = document.getElementById('row-animals');
+const animalDefs = [['none', '无']].concat(Object.keys(ANIMAL_SRC).map((k) => [k, ANIMAL_SRC[k].label]));
+const animalBtns = {};
+for (const [key, label] of animalDefs) {
+  animalBtns[key] = chip(rowAnimals, label, () => selectAnimal(key));
+}
+
 const modeDefs = [
   ['off', '关'], ['steady', '常亮'], ['breathe', '呼吸'], ['alt', '交替'],
   ['flow', '流水'], ['rainbow', '彩虹'], ['twinkle', '闪烁']
@@ -499,7 +571,13 @@ const arBtn = document.createElement('button');
 arBtn.id = 'arBtn';
 arBtn.textContent = '📷 放到实景';
 arBtn.className = 'dim';
+const dogLink = document.createElement('a');
+dogLink.href = './dog.html';
+dogLink.textContent = '🐶 只看小狗';
+dogLink.className = 'chip';
+dogLink.style.textDecoration = 'none';
 rowExtra.appendChild(arBtn);
+rowExtra.appendChild(dogLink);
 
 function applyState() {
   for (const [key] of toggleDefs) {
@@ -527,6 +605,8 @@ function applyState() {
 
   snow.visible = state.snowFall;
   PT.group.visible = (state.tree === 'e');
+  for (const k of Object.keys(animalCache)) animalCache[k].wrap.visible = (state.animal === k);
+  for (const [key] of animalDefs) if (animalBtns[key]) animalBtns[key].classList.toggle('act', state.animal === key);
   world.scale.setScalar(state.scale);
 }
 
@@ -614,6 +694,9 @@ renderer.setAnimationLoop((time, frame) => {
   updateLights(t);
   if (state.snowFall) updateSnow(dt, t);
   if (state.tree === 'e') PT.update(t, dt, state.lightMode);
+  if (state.animal !== 'none' && animalCache[state.animal] && animalCache[state.animal].mixer) {
+    animalCache[state.animal].mixer.update(dt);
+  }
 
   if (renderer.xr.isPresenting) {
     if (frame && hitTestSource) {
@@ -662,4 +745,5 @@ document.getElementById('helpBtn').addEventListener('click', () => helpEl.classL
 document.getElementById('helpClose').addEventListener('click', () => helpEl.classList.remove('show'));
 
 applyState();
-window.__xmas = { state, groups, scene, renderer, camera, applyState };
+if (state.animal !== 'none') loadAnimal(state.animal).then(applyState).catch(() => {});
+window.__xmas = { state, groups, scene, renderer, camera, applyState, animalCache, selectAnimal, THREE };

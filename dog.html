@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>柴犬 · 雪地小场景</title>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<style>
+  :root { --gold:#f5c542; --ink:#0b1220; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+              background:radial-gradient(ellipse at 50% 30%, #16263f 0%, #070c16 70%); color:#e9f1ff; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  #top { position:fixed; left:0; right:0; top:0; padding:12px 16px 20px; display:flex; align-items:baseline; gap:10px;
+         background:linear-gradient(to bottom, rgba(4,8,16,.85), rgba(4,8,16,0)); pointer-events:none; font-size:13px; }
+  #top b { font-size:16px; letter-spacing:.5px; white-space:nowrap; }
+  #top span { white-space:nowrap; color:#8fa6c8; }
+  #hint { position:fixed; left:0; right:0; top:44px; display:flex; justify-content:center; align-items:center; gap:8px; color:#8fa6c8; font-size:12px; pointer-events:none; transition:opacity .4s; }
+  #hint.hide { opacity:0; }
+  #hintClose { pointer-events:auto; border:none; background:rgba(255,255,255,.12); color:#cfe0f5; font-size:11px; width:20px; height:20px; border-radius:50%; line-height:1; }
+  #panel { position:fixed; left:0; right:0; bottom:0; padding:6px 10px calc(12px + env(safe-area-inset-bottom));
+           background:linear-gradient(to top, rgba(4,8,16,.92) 60%, rgba(4,8,16,0)); display:flex; flex-direction:column; gap:7px; }
+  #foldBtn { align-self:flex-end; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.08); color:#cfe0f5;
+             font-size:12px; line-height:1; padding:6px 14px; border-radius:999px; margin-bottom:2px; }
+  #panelRows { display:flex; flex-direction:column; gap:7px; }
+  #panel.collapsed #panelRows { display:none; }
+  #panel.collapsed { background:none; }
+  .row { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; align-items:center; padding:0 2px; }
+  .row::-webkit-scrollbar { display:none; }
+  .row .lbl { flex:0 0 auto; font-size:11px; color:#7d93b4; width:34px; }
+  .chip { flex:0 0 auto; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#cfe0f5;
+          padding:7px 12px; border-radius:999px; font-size:13px; line-height:1; white-space:nowrap; }
+  .chip.on { background:linear-gradient(#ffe98a,#f5c542); color:#20180a; border-color:transparent; font-weight:600; }
+  .chip.act { background:rgba(245,197,66,.18); border-color:var(--gold); color:#ffe9a8; }
+  #arBtn { flex:0 0 auto; margin-left:auto; padding:9px 16px; border-radius:999px; border:none; font-size:14px; font-weight:700;
+           color:#12210f; background:linear-gradient(#b8f28b,#6fd04a); }
+  #arBtn.dim { opacity:.45; }
+  #reticleNote { position:fixed; left:0; right:0; top:46%; text-align:center; font-size:15px; color:#ffe9a8; display:none; pointer-events:none; }
+  #helpBtn { margin-left:auto; pointer-events:auto; color:#ffe08a; text-decoration:underline; font-size:12px; }
+  #help { position:fixed; inset:0; background:rgba(3,6,12,.92); z-index:9; display:none; padding:26px 22px; overflow-y:auto; font-size:14px; line-height:1.7; }
+  #help.show { display:block; }
+  #help h3 { margin:0 0 8px; font-size:17px; }
+  #help b { color:#ffe08a; }
+  #help a { color:#8ed9ff; }
+  #help button { margin-top:18px; padding:10px 22px; border-radius:999px; border:none; font-size:15px; background:linear-gradient(#ffe98a,#f5c542); color:#20180a; font-weight:700; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="top"><b>🐶 柴犬</b><span>拖动旋转 · 双指缩放</span><a id="helpBtn">AR 说明</a></div>
+<div id="hint"><span id="hintText">单指拖动旋转 · 下方切换动作 · 点「放到实景」进 AR</span><button id="hintClose">✕</button></div>
+<div id="help">
+  <h3>手机 AR 使用说明</h3>
+  <p>1. 手机连同一个 WiFi，用 <b>Chrome</b> 打开本页（局域网 https 版地址 <a href="https://192.168.0.108:7443/dog.html">https://192.168.0.108:7443/dog.html</a>）。</p>
+  <p>2. 第一次用本地 https 版：先点这里下载 <a href="./ca.crt">证书 ca.crt</a>（http 版地址 <a href="http://192.168.0.108:8010/ca.crt">http://192.168.0.108:8010/ca.crt</a>），
+     然后手机「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」安装它；再刷新本页。</p>
+  <p>3. 底部点 <b>「📷 放到实景」</b>，慢慢移动手机找到地面/桌面，点一下屏幕把小狗放下。</p>
+  <p style="color:#8fa6c8;font-size:12px">小狗模型：quander《Animated Dog, Shiba Inu》，CC-BY 4.0（via Sketchfab），发布须署名。</p>
+  <button id="helpClose">知道了</button>
+</div>
+<div id="reticleNote">移动手机找到地面／桌面，点一下放置</div>
+<div id="panel">
+  <button id="foldBtn">收起 ▾</button>
+  <div id="panelRows">
+    <div class="row" id="row-acts"><span class="lbl">动作</span></div>
+    <div class="row" id="row-extra"></div>
+  </div>
+</div>
+<script type="module" src="./dog.js"></script>
+</body>
+</html>
