@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from './vendor/jsm/environments/RoomEnvironment.js';
+import { mergeVertices } from './vendor/jsm/utils/BufferGeometryUtils.js';
 
 // ---------------- 基础三件套 ----------------
 const canvas = document.getElementById('gl');
@@ -84,6 +85,19 @@ hint.textContent = '加载模型…';
 for (const [key, url] of Object.entries(MODELS)) {
   loader.load(url, (gltf) => {
     const g = gltf.scene;
+    if (key === 'tree') {
+      // 平滑法线：让锥面/枝簇更柔和自然
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        try {
+          const gg = o.geometry.index ? o.geometry : mergeVertices(o.geometry, 1e-4);
+          gg.computeVertexNormals();
+          o.geometry = gg;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of ms) if (m) { m.flatShading = false; m.needsUpdate = true; }
+        } catch (e) { /* 忽略，保持原法线 */ }
+      });
+    }
     g.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true;
@@ -101,7 +115,7 @@ for (const [key, url] of Object.entries(MODELS)) {
     groups[key] = g;
     world.add(g);
     if (--pending === 0) {
-      hint.textContent = '点下方开关给树加装饰，或点「放到实景」用手机 AR 摆进房间';
+      hint.textContent = '单指拖动或点 ⟲⟳ 旋转 · 下方开关加挂件 · 点「放到实景」进 AR';
       applyState();
     }
   }, undefined, (e) => {
@@ -256,6 +270,8 @@ for (const s of scaleSteps) {
   });
 }
 
+chip(rowExtra, '⟲ 左转', () => { world.rotation.y += Math.PI / 12; });
+chip(rowExtra, '⟳ 右转', () => { world.rotation.y -= Math.PI / 12; });
 const snowBtn = chip(rowExtra, '❄ 飘雪', () => {
   state.snowFall = !state.snowFall;
   applyState();
