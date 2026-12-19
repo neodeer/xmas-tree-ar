@@ -18,9 +18,16 @@
   #top b { font-size:16px; letter-spacing:.5px; white-space:nowrap; }
   #top span { white-space:nowrap; }
   #top span { color:#8fa6c8; }
-  #hint { position:fixed; left:0; right:0; top:44px; text-align:center; color:#8fa6c8; font-size:12px; pointer-events:none; transition:opacity .4s; }
-  #panel { position:fixed; left:0; right:0; bottom:0; padding:10px 10px calc(12px + env(safe-area-inset-bottom));
+  #hint { position:fixed; left:0; right:0; top:44px; display:flex; justify-content:center; align-items:center; gap:8px; color:#8fa6c8; font-size:12px; pointer-events:none; transition:opacity .4s; }
+  #hint.hide { opacity:0; }
+  #hintClose { pointer-events:auto; border:none; background:rgba(255,255,255,.12); color:#cfe0f5; font-size:11px; width:20px; height:20px; border-radius:50%; line-height:1; }
+  #panel { position:fixed; left:0; right:0; bottom:0; padding:6px 10px calc(12px + env(safe-area-inset-bottom));
            background:linear-gradient(to top, rgba(4,8,16,.92) 60%, rgba(4,8,16,0)); display:flex; flex-direction:column; gap:7px; }
+  #foldBtn { align-self:flex-end; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.08); color:#cfe0f5;
+             font-size:12px; line-height:1; padding:6px 14px; border-radius:999px; margin-bottom:2px; }
+  #panelRows { display:flex; flex-direction:column; gap:7px; }
+  #panel.collapsed #panelRows { display:none; }
+  #panel.collapsed { background:none; }
   .row { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; align-items:center; padding:0 2px; }
   .row::-webkit-scrollbar { display:none; }
   .row .lbl { flex:0 0 auto; font-size:11px; color:#7d93b4; width:34px; }
@@ -44,7 +51,7 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="top"><b>🎄 圣诞树 2.1 米</b><span>拖动旋转 · 双指缩放</span><a id="helpBtn">AR 说明</a></div>
-<div id="hint">单指拖动旋转 · 下方开关加挂件 · 点「放到实景」进 AR</div>
+<div id="hint"><span id="hintText">单指拖动旋转 · 下方开关加挂件 · 点「放到实景」进 AR</span><button id="hintClose">✕</button></div>
 <div id="help">
   <h3>手机 AR 使用说明</h3>
   <p>1. 手机连同一个 WiFi，用 <b>Chrome</b> 打开本页（局域网 https 版地址 <a href="https://192.168.0.108:7443/">https://192.168.0.108:7443/</a>）。</p>
@@ -58,11 +65,14 @@
 </div>
 <div id="reticleNote">移动手机找到地面／桌面，点一下放置</div>
 <div id="panel">
-  <div class="row" id="row-tree"><span class="lbl">树款</span></div>
-  <div class="row" id="row-toggles"><span class="lbl">挂件</span></div>
-  <div class="row" id="row-modes"><span class="lbl">灯光</span></div>
-  <div class="row" id="row-scales"><span class="lbl">倍率</span></div>
-  <div class="row" id="row-extra"></div>
+  <button id="foldBtn">收起 ▾</button>
+  <div id="panelRows">
+    <div class="row" id="row-tree"><span class="lbl">树款</span></div>
+    <div class="row" id="row-toggles"><span class="lbl">挂件</span></div>
+    <div class="row" id="row-modes"><span class="lbl">灯光</span></div>
+    <div class="row" id="row-scales"><span class="lbl">倍率</span></div>
+    <div class="row" id="row-extra"></div>
+  </div>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

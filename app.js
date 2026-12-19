@@ -97,7 +97,7 @@ const state = {
 
 const loader = new GLTFLoader();
 let pending = Object.keys(MODELS).length;
-const hint = document.getElementById('hint');
+const hint = document.getElementById('hintText');
 hint.textContent = '加载模型…';
 
 for (const [key, url] of Object.entries(MODELS)) {
@@ -126,6 +126,7 @@ for (const [key, url] of Object.entries(MODELS)) {
     rebuildEmissive();
     if (--pending === 0) {
       hint.textContent = '单指拖动或点 ⟲⟳ 旋转 · 下方开关加挂件 · 点「放到实景」进 AR';
+      resetHintTimer();
       applyState();
     }
   }, undefined, (e) => {
@@ -471,6 +472,27 @@ renderer.setAnimationLoop((time, frame) => {
   }
 
   renderer.render(scene, camera);
+});
+
+// 顶部提示：点 ✕ 关闭，8 秒自动淡出
+const hintWrap = document.getElementById('hint');
+const hintText = document.getElementById('hintText');
+const hintClose = document.getElementById('hintClose');
+let hintTimer = null;
+function resetHintTimer() {
+  clearTimeout(hintTimer);
+  hintWrap.classList.remove('hide');
+  hintTimer = setTimeout(() => hintWrap.classList.add('hide'), 8000);
+}
+hintClose.addEventListener('click', () => { clearTimeout(hintTimer); hintWrap.classList.add('hide'); });
+resetHintTimer();
+
+// 底部面板可收起
+const panelEl = document.getElementById('panel');
+const foldBtn = document.getElementById('foldBtn');
+foldBtn.addEventListener('click', () => {
+  const collapsed = panelEl.classList.toggle('collapsed');
+  foldBtn.textContent = collapsed ? '展开 ▴' : '收起 ▾';
 });
 
 // 帮助层
