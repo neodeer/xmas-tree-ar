@@ -573,7 +573,7 @@ arBtn.textContent = '📷 放到实景';
 arBtn.className = 'dim';
 const dogLink = document.createElement('a');
 dogLink.href = './dog.html';
-dogLink.textContent = '🐶 只看小狗';
+dogLink.textContent = '🐶 宠物乐园';
 dogLink.className = 'chip';
 dogLink.style.textDecoration = 'none';
 rowExtra.appendChild(arBtn);

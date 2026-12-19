@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>柴犬 · 宠物乐园</title>
+<title>宠物乐园 · 柴犬 & 小猫</title>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js" } }
 </script>
@@ -16,7 +16,7 @@
   #top { position:fixed; left:0; right:0; top:0; padding:12px 16px 20px; display:flex; align-items:baseline; gap:10px;
          background:linear-gradient(to bottom, rgba(4,8,16,.85), rgba(4,8,16,0)); pointer-events:none; font-size:13px; }
   #top b { font-size:16px; letter-spacing:.5px; white-space:nowrap; }
-  #top span { white-space:nowrap; color:#8fa6c8; }
+  #top span { white-space:nowrap; color:#8fa6c8; overflow:hidden; text-overflow:ellipsis; flex:1 1 auto; min-width:0; }
   #hint { position:fixed; left:0; right:0; top:44px; display:flex; justify-content:center; align-items:center; gap:8px; color:#8fa6c8; font-size:12px; pointer-events:none; transition:opacity .4s; }
   #hint.hide { opacity:0; }
   #hintClose { pointer-events:auto; border:none; background:rgba(255,255,255,.12); color:#cfe0f5; font-size:11px; width:20px; height:20px; border-radius:50%; line-height:1; }
@@ -40,6 +40,7 @@
   #panel.collapsed { background:none; }
   .row { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; align-items:center; padding:0 2px; }
   .row::-webkit-scrollbar { display:none; }
+  .row.wrap { flex-wrap:wrap; overflow-x:visible; }
   .row .lbl { flex:0 0 auto; font-size:11px; color:#7d93b4; width:34px; }
   .chip { flex:0 0 auto; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#cfe0f5;
           padding:7px 12px; border-radius:999px; font-size:13px; line-height:1; white-space:nowrap; }
@@ -49,7 +50,7 @@
            color:#12210f; background:linear-gradient(#b8f28b,#6fd04a); }
   #arBtn.dim { opacity:.45; }
   #reticleNote { position:fixed; left:0; right:0; top:46%; text-align:center; font-size:15px; color:#ffe9a8; display:none; pointer-events:none; }
-  #helpBtn { margin-left:auto; pointer-events:auto; color:#ffe08a; text-decoration:underline; font-size:12px; }
+  #helpBtn { margin-left:auto; flex:0 0 auto; pointer-events:auto; color:#ffe08a; text-decoration:underline; font-size:12px; }
   #help { position:fixed; inset:0; background:rgba(3,6,12,.92); z-index:9; display:none; padding:26px 22px; overflow-y:auto; font-size:14px; line-height:1.7; }
   #help.show { display:block; }
   #help h3 { margin:0 0 8px; font-size:17px; }
@@ -60,8 +61,8 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="top"><b>🐶 柴犬</b><span>摸摸 · 喂食 · 表演</span><a id="helpBtn">AR 说明</a></div>
-<div id="hint"><span id="hintText">点点小狗摸摸它 · 试试「喂食」「表演」 · 点「放到实景」进 AR</span><button id="hintClose">✕</button></div>
+<div id="top"><b>🐶🐱 柴犬 &amp; 小猫</b><span>摸摸 · 喂食 · 表演 · 洗澡 · 遛弯</span><a id="helpBtn">AR 说明</a></div>
+<div id="hint"><span id="hintText">点点宠物摸摸 · 试试喂食 / 表演 / 洗澡 / 遛弯 / 换毛色</span><button id="hintClose">✕</button></div>
 <div id="hud">
   <div class="stat mood"><em>❤</em><i><b id="barMood" style="width:68%"></b></i></div>
   <div class="stat food"><em>🍖</em><i><b id="barFood" style="width:52%"></b></i></div>
@@ -73,18 +74,19 @@
   <p>2. 第一次用本地 https 版：先点这里下载 <a href="./ca.crt">证书 ca.crt</a>（http 版地址 <a href="http://192.168.0.108:8010/ca.crt">http://192.168.0.108:8010/ca.crt</a>），
      然后手机「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」安装它；再刷新本页。</p>
   <p>3. 底部点 <b>「📷 放到实景」</b>，慢慢移动手机找到地面/桌面，点一下屏幕把小狗放下。</p>
-  <p style="color:#8fa6c8;font-size:12px">小狗模型：quander《Animated Dog, Shiba Inu》，CC-BY 4.0（via Sketchfab），发布须署名。</p>
+  <p style="color:#8fa6c8;font-size:12px">宠物模型：quander《Animated Dog, Shiba Inu》、Evil_Katz《An Animated Cat》，均为 CC-BY 4.0（via Sketchfab），发布须署名。</p>
   <button id="helpClose">知道了</button>
 </div>
 <div id="reticleNote">移动手机找到地面／桌面，点一下放置</div>
 <div id="panel">
   <button id="foldBtn">收起 ▾</button>
   <div id="panelRows">
-    <div class="row" id="row-play"><span class="lbl">互动</span></div>
+    <div class="row" id="row-pet"><span class="lbl">宠物</span></div>
+    <div class="row wrap" id="row-play"><span class="lbl">互动</span></div>
     <div class="row" id="row-acts"><span class="lbl">动作</span></div>
     <div class="row" id="row-extra"></div>
   </div>
 </div>
-<script type="module" src="./dog.js"></script>
+<script type="module" src="./pet.js"></script>
 </body>
 </html>
