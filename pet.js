@@ -45,52 +45,18 @@ const fill = new THREE.DirectionalLight(0x9fc0ff, 0.55);
 fill.position.set(-2.5, 1.6, -1.5);
 scene.add(fill);
 
-// 雪地
+// 地面
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(3.4, 72),
-  new THREE.MeshStandardMaterial({ color: 0xcfdcec, roughness: 0.92, metalness: 0.0 })
+  new THREE.MeshStandardMaterial({ color: 0x5d7a52, roughness: 0.95, metalness: 0.0 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// 世界组：宠物 + 飘雪
+// 世界组：宠物
 const world = new THREE.Group();
 scene.add(world);
-
-// ---------------- 飘雪 ----------------
-const SNOW_N = 900;
-const snowPos = new Float32Array(SNOW_N * 3);
-const snowVel = new Float32Array(SNOW_N);
-const snowPh = new Float32Array(SNOW_N);
-for (let i = 0; i < SNOW_N; i++) {
-  const r = Math.sqrt(Math.random()) * 2.1, a = Math.random() * Math.PI * 2;
-  snowPos[i * 3] = Math.cos(a) * r;
-  snowPos[i * 3 + 1] = Math.random() * 2.6;
-  snowPos[i * 3 + 2] = Math.sin(a) * r;
-  snowVel[i] = 0.10 + Math.random() * 0.22;
-  snowPh[i] = Math.random() * Math.PI * 2;
-}
-const snowGeo = new THREE.BufferGeometry();
-snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
-  color: 0xffffff, size: 0.018, transparent: true, opacity: 0.9, depthWrite: false, sizeAttenuation: true
-}));
-snow.frustumCulled = false;
-world.add(snow);
-function updateSnow(dt, t) {
-  for (let i = 0; i < SNOW_N; i++) {
-    snowPos[i * 3 + 1] -= snowVel[i] * dt;
-    snowPos[i * 3] += Math.sin(t * 0.7 + snowPh[i]) * dt * 0.05;
-    if (snowPos[i * 3 + 1] < 0) {
-      const r = Math.sqrt(Math.random()) * 2.1, a = Math.random() * Math.PI * 2;
-      snowPos[i * 3] = Math.cos(a) * r;
-      snowPos[i * 3 + 1] = 2.6;
-      snowPos[i * 3 + 2] = Math.sin(a) * r;
-    }
-  }
-  snowGeo.attributes.position.needsUpdate = true;
-}
 
 // ---------------- 宠物配置 ----------------
 const PETS = {
@@ -108,7 +74,7 @@ const PETS = {
   }
 };
 
-const state = { pet: 'dog', act: 'sitting', snowFall: true, coat: 0, bath: false };
+const state = { pet: 'dog', act: 'sitting', coat: 0, bath: false };
 const COATS = [
   ['原色', 0xffffff], ['奶白', 0xfff1dc], ['焦糖', 0xd9a15b], ['灰蓝', 0x9fb6d9], ['樱花粉', 0xffc7d9]
 ];
@@ -501,23 +467,11 @@ const actBtns = {};
 const rowExtra = document.getElementById('row-extra');
 chip(rowExtra, '⟲ 左转', () => { world.rotation.y += Math.PI / 12; });
 chip(rowExtra, '⟳ 右转', () => { world.rotation.y -= Math.PI / 12; });
-const snowBtn = chip(rowExtra, '❄ 飘雪', () => {
-  state.snowFall = !state.snowFall;
-  snow.visible = state.snowFall;
-  snowBtn.classList.toggle('on', state.snowFall);
-});
-snowBtn.classList.add('on');
 const arBtn = document.createElement('button');
 arBtn.id = 'arBtn';
 arBtn.textContent = '📷 放到实景';
 arBtn.className = 'dim';
 rowExtra.appendChild(arBtn);
-const treeLink = document.createElement('a');
-treeLink.href = './index.html';
-treeLink.textContent = '🎄 回圣诞树';
-treeLink.className = 'chip';
-treeLink.style.textDecoration = 'none';
-rowExtra.appendChild(treeLink);
 
 // 直接点宠物也能摸
 const raycaster = new THREE.Raycaster();
@@ -619,7 +573,6 @@ renderer.setAnimationLoop((time, frame) => {
   last = time;
 
   for (const k in pets) if (pets[k].root.visible) pets[k].mixer.update(dt);
-  if (state.snowFall) updateSnow(dt, t);
   updateFx(dt);
   updateBubbles(dt, t);
 
