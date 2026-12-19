@@ -69,10 +69,28 @@ const MODELS = {
   giftsOpen: './models/gifts-open.glb'
 };
 const groups = {};
-const emissiveMats = {};      // 材质名 -> [材质]
-const EMISSIVE_ORDER = ['bwarm', 'bred', 'bgreen', 'bblue', 'bwhite', 'star', 'spark'];
+const TREE_SRC = { a: './models/tree-a.glb', b: './models/tree-b.glb', c: './models/tree-c.glb', d: './models/tree-d.glb' };
+const treeVariants = {};       // a/b/c/d -> 已加载的 Group
+let emGroups = [];             // [{ name, mats }] 自发光材质分组（按名字），随模型变化重建
+
+function rebuildEmissive() {
+  const map = new Map();
+  world.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) {
+      if (!m || !m.emissive) continue;
+      if (m.emissive.r + m.emissive.g + m.emissive.b <= 0.01) continue;
+      if (!map.has(m.name)) map.set(m.name, []);
+      if (!map.get(m.name).includes(m)) map.get(m.name).push(m);
+      if (!m.userData.baseEmissive) m.userData.baseEmissive = m.emissive.clone();
+    }
+  });
+  emGroups = [...map.entries()].map(([name, mats]) => ({ name, mats }));
+}
 
 const state = {
+  tree: 'manual',
   balls: true, lights: true, flakes: true, snowmen: true, gifts: true,
   lightMode: 'steady', scale: 1, snowFall: true, giftOpen: false
 };
@@ -102,18 +120,10 @@ for (const [key, url] of Object.entries(MODELS)) {
       if (!o.isMesh) return;
       o.castShadow = true;
       o.receiveShadow = false;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m) continue;
-        if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01) {
-          if (!emissiveMats[m.name]) { emissiveMats[m.name] = []; }
-          m.userData.baseEmissive = m.emissive.clone();
-          emissiveMats[m.name].push(m);
-        }
-      }
     });
     groups[key] = g;
     world.add(g);
+    rebuildEmissive();
     if (--pending === 0) {
       hint.textContent = '单指拖动或点 ⟲⟳ 旋转 · 下方开关加挂件 · 点「放到实景」进 AR';
       applyState();
@@ -158,11 +168,10 @@ function updateSnow(dt, t) {
 
 // ---------------- 灯光闪烁 ----------------
 function setAllEmissive(fn) {
-  EMISSIVE_ORDER.forEach((name, idx) => {
-    const list = emissiveMats[name];
-    if (!list) return;
-    const res = fn(idx, name);
-    for (const m of list) {
+  emGroups.forEach((grp, idx) => {
+    const base = grp.mats[0].userData.baseEmissive;
+    const res = fn(idx, grp.name, base);
+    for (const m of grp.mats) {
       if (res.i !== undefined) m.emissiveIntensity = res.i;
       if (res.color) m.emissive.copy(res.color);
     }
@@ -175,34 +184,34 @@ function updateLights(t) {
       setAllEmissive(() => ({ i: 0 }));
       break;
     case 'steady':
-      setAllEmissive((i, n) => ({ i: n === 'star' ? 2.0 : 1.9, color: emissiveMats[n][0].userData.baseEmissive }));
+      setAllEmissive((i, n, base) => ({ i: n === 'star' ? 2.0 : 1.9, color: base }));
       break;
     case 'breathe': {
       const k = 0.5 + 0.5 * Math.sin(t * 2.0);
-      setAllEmissive((i, n) => ({ i: 0.25 + 2.3 * k, color: emissiveMats[n][0].userData.baseEmissive }));
+      setAllEmissive((i, n, base) => ({ i: 0.25 + 2.3 * k, color: base }));
       break;
     }
     case 'alt': {
       const on = Math.sin(t * 5.0) > 0;
-      setAllEmissive((i, n) => {
-        if (n === 'star' || n === 'spark') return { i: 1.9, color: emissiveMats[n][0].userData.baseEmissive };
+      setAllEmissive((i, n, base) => {
+        if (n === 'star' || n === 'spark') return { i: 1.9, color: base };
         const lit = (i % 2 === 0) === on;
-        return { i: lit ? 2.2 : 0.15, color: emissiveMats[n][0].userData.baseEmissive };
+        return { i: lit ? 2.2 : 0.15, color: base };
       });
       break;
     }
     case 'flow': {
-      setAllEmissive((i, n) => {
-        if (n === 'star' || n === 'spark') return { i: 1.6, color: emissiveMats[n][0].userData.baseEmissive };
+      setAllEmissive((i, n, base) => {
+        if (n === 'star' || n === 'spark') return { i: 1.6, color: base };
         const s = Math.max(0, Math.sin(t * 3.2 - i * 1.15));
-        return { i: 0.15 + 2.2 * Math.pow(s, 4), color: emissiveMats[n][0].userData.baseEmissive };
+        return { i: 0.15 + 2.2 * Math.pow(s, 4), color: base };
       });
       break;
     }
     case 'rainbow': {
       const c = new THREE.Color();
-      setAllEmissive((i, n) => {
-        if (n === 'star') return { i: 1.9, color: emissiveMats[n][0].userData.baseEmissive };
+      setAllEmissive((i, n, base) => {
+        if (n === 'star') return { i: 1.9, color: base };
         const h = ((t * 0.08) + i / 5) % 1;
         c.setHSL(h, 1.0, 0.55);
         return { i: 2.0, color: c.clone() };
@@ -210,8 +219,7 @@ function updateLights(t) {
       break;
     }
     case 'twinkle': {
-      setAllEmissive((i, n) => {
-        const base = emissiveMats[n][0].userData.baseEmissive;
+      setAllEmissive((i, n, base) => {
         if (n === 'star' || n === 'spark') return { i: 1.4 + 0.8 * Math.sin(t * 3.1), color: base };
         const a = Math.sin(t * (2.6 + i * 0.53) + i * 1.9);
         const b = Math.sin(t * (7.3 + i * 0.31) + i * 3.7);
@@ -247,6 +255,53 @@ for (const [key, label] of toggleDefs) {
     state[key] = !state[key];
     applyState();
   });
+}
+
+const rowTree = document.getElementById('row-tree');
+const treeDefs = [['manual', '手工款'], ['a', 'A 写实'], ['b', 'B 装饰'], ['c', 'C 雪树'], ['d', 'D 经典']];
+const treeBtns = {};
+for (const [key, label] of treeDefs) {
+  treeBtns[key] = chip(rowTree, label, () => selectTree(key));
+}
+function loadTreeVariant(key) {
+  return new Promise((resolve, reject) => {
+    if (treeVariants[key]) { resolve(treeVariants[key]); return; }
+    if (!TREE_SRC[key]) { reject(new Error('unknown tree')); return; }
+    hint.textContent = '正在加载 ' + key.toUpperCase() + ' 款树…';
+    loader.load(TREE_SRC[key], (gltf) => {
+      const g = gltf.scene;
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = false;
+          if (key === 'a') {
+            // A 款原模型无贴图，统一压成深针叶绿，避免偏亮发白
+            const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of ms) if (m && m.color) { m.color.setRGB(0.012, 0.055, 0.018); m.roughness = 0.9; m.needsUpdate = true; }
+          }
+        }
+      });
+      g.visible = (state.tree === key);
+      treeVariants[key] = g;
+      world.add(g);
+      rebuildEmissive();
+      hint.textContent = '单指拖动或点 ⟲⟳ 旋转 · 下方开关加挂件 · 点「放到实景」进 AR';
+      resolve(g);
+    }, undefined, (e) => {
+      hint.textContent = key.toUpperCase() + ' 款树加载失败';
+      console.error(e);
+      reject(e);
+    });
+  });
+}
+async function selectTree(key) {
+  state.tree = key;
+  if (key !== 'manual') {
+    try { await loadTreeVariant(key); } catch (err) { return; }
+    ['balls', 'lights', 'flakes', 'snowmen', 'gifts'].forEach((k) => { state[k] = false; });
+  } else {
+    ['balls', 'lights', 'flakes', 'snowmen', 'gifts'].forEach((k) => { state[k] = true; });
+  }
+  applyState();
 }
 
 const modeDefs = [
@@ -305,12 +360,11 @@ function applyState() {
   if (groups.snowmen) groups.snowmen.visible = state.snowmen;
   if (groups.gifts)     groups.gifts.visible = state.gifts && !state.giftOpen;
   if (groups.giftsOpen) groups.giftsOpen.visible = state.gifts && state.giftOpen;
-  if (groups.lights) {
-    const names = Object.keys(emissiveMats).filter(n => n !== 'star' && n !== 'spark');
-    for (const n of names) for (const m of emissiveMats[n]) {
-      // 灯珠本体跟随灯串开关；这里只同步自发光
-    }
-  }
+
+  if (groups.tree) groups.tree.visible = (state.tree === 'manual');
+  for (const k of Object.keys(treeVariants)) treeVariants[k].visible = (state.tree === k);
+  for (const [key] of treeDefs) treeBtns[key].classList.toggle('act', state.tree === key);
+
   snow.visible = state.snowFall;
   world.scale.setScalar(state.scale);
 }
