@@ -94,13 +94,27 @@ function updateSnow(dt, t) {
 
 // ---------------- 加载柴犬 ----------------
 const state = { act: 'sitting', snowFall: true };
+const stats = { mood: 68, food: 52, bond: 22 };
+const barMood = document.getElementById('barMood');
+const barFood = document.getElementById('barFood');
+const barBond = document.getElementById('barBond');
+function updateHud() {
+  barMood.style.width = Math.round(stats.mood) + '%';
+  barFood.style.width = Math.round(stats.food) + '%';
+  barBond.style.width = Math.round(stats.bond) + '%';
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 const hint = document.getElementById('hintText');
 hint.textContent = '正在加载小狗…';
 
 let mixer = null;
+let dogModel = null;
+let dogHead = new THREE.Vector3(0, 0.62, 0);
 const actions = {};
 const ACT_ORDER = ['standing', 'sitting', 'rollover', 'play_dead', 'shake'];
 let currentAction = null;
+let baseAct = 'sitting';
+let busy = false;
 
 function playAct(key, fade = 0.3) {
   const next = actions[key];
@@ -127,6 +141,9 @@ loader.load('./models/animals/shiba.glb', (gltf) => {
   });
   g.rotation.y = 0.8;
   world.add(g);
+  dogModel = g;
+  const dbox = new THREE.Box3().setFromObject(g);
+  dogHead = new THREE.Vector3((dbox.min.x + dbox.max.x) / 2, dbox.max.y * 0.92, (dbox.min.z + dbox.max.z) / 2);
 
   mixer = new THREE.AnimationMixer(g);
   for (const key of ACT_ORDER) {
@@ -157,8 +174,173 @@ const actLabels = {
 };
 const actBtns = {};
 for (const key of ACT_ORDER) {
-  actBtns[key] = chip(rowActs, actLabels[key], () => playAct(key));
+  actBtns[key] = chip(rowActs, actLabels[key], () => { if (busy) return; baseAct = key; playAct(key); });
 }
+
+
+// ---------------- 表情粒子（爱心/星星/庆祝） ----------------
+const emojiTexCache = {};
+function emojiTex(ch) {
+  if (emojiTexCache[ch]) return emojiTexCache[ch];
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  c.font = '96px "Segoe UI Emoji","Apple Color Emoji",sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(ch, 64, 68);
+  const t = new THREE.CanvasTexture(cv);
+  emojiTexCache[ch] = t;
+  return t;
+}
+const fxSprites = [];
+function spawnEmoji(ch, pos, count) {
+  for (let i = 0; i < count; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex(ch), transparent: true, depthWrite: false, opacity: 1 }));
+    const base = 0.075 + Math.random() * 0.045;
+    sp.scale.set(base, base, 1);
+    sp.position.set(pos.x + (Math.random() - 0.5) * 0.26, pos.y + (Math.random() - 0.5) * 0.12, pos.z + (Math.random() - 0.5) * 0.26);
+    sp.userData = { life: 1.0 + Math.random() * 0.45, vy: 0.20 + Math.random() * 0.14, vx: (Math.random() - 0.5) * 0.1, base };
+    world.add(sp);
+    fxSprites.push(sp);
+  }
+}
+function updateFx(dt) {
+  for (let i = fxSprites.length - 1; i >= 0; i--) {
+    const sp = fxSprites[i];
+    const u = sp.userData;
+    u.life -= dt;
+    sp.position.y += u.vy * dt;
+    sp.position.x += u.vx * dt;
+    sp.material.opacity = clamp(u.life / 0.5, 0, 1);
+    const k = 0.75 + 0.25 * clamp(u.life, 0, 1);
+    sp.scale.set(u.base * k, u.base * k, 1);
+    if (u.life <= 0) {
+      world.remove(sp);
+      sp.material.dispose();
+      fxSprites.splice(i, 1);
+    }
+  }
+}
+
+// ---------------- 食盆 + 狗粮 ----------------
+const bowlGroup = new THREE.Group();
+bowlGroup.visible = false;
+bowlGroup.position.set(0.28, 0.0, 0.40);
+bowlGroup.rotation.y = 0.8;
+{
+  const bowlMat = new THREE.MeshStandardMaterial({ color: 0xcf4a3c, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.078, 0.055, 32, 1, true), bowlMat);
+  bowl.position.y = 0.028; bowl.castShadow = true;
+  bowlGroup.add(bowl);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.078, 32), new THREE.MeshStandardMaterial({ color: 0xcf4a3c, roughness: 0.4 }));
+  bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.002;
+  bowlGroup.add(bottom);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.011, 12, 40), new THREE.MeshStandardMaterial({ color: 0xffe6c2, roughness: 0.3, metalness: 0.2 }));
+  rim.rotation.x = Math.PI / 2; rim.position.y = 0.055;
+  bowlGroup.add(rim);
+}
+world.add(bowlGroup);
+const KIBBLE_N = 14;
+const kibbleGeo = new THREE.SphereGeometry(0.018, 10, 8);
+const kibbleMat = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.85 });
+const kibbleList = [];
+function fillBowl() {
+  for (const k of kibbleList) bowlGroup.remove(k);
+  kibbleList.length = 0;
+  for (let i = 0; i < KIBBLE_N; i++) {
+    const k = new THREE.Mesh(kibbleGeo, kibbleMat);
+    const r = Math.sqrt(Math.random()) * 0.072, a = Math.random() * Math.PI * 2;
+    k.position.set(Math.cos(a) * r, 0.036 + Math.random() * 0.018, Math.sin(a) * r);
+    k.castShadow = true;
+    bowlGroup.add(k);
+    kibbleList.push(k);
+  }
+}
+
+// ---------------- 宠物互动 ----------------
+function petOnce() {
+  if (busy) return;
+  stats.mood = clamp(stats.mood + 8, 0, 100);
+  stats.bond = clamp(stats.bond + 4, 0, 100);
+  updateHud();
+  spawnEmoji('❤️', dogHead, 5);
+  playAct('shake');
+  setTimeout(() => { if (!busy) playAct(baseAct); }, 1100);
+}
+
+let feeding = false;
+function feedOnce() {
+  if (busy || feeding) return;
+  feeding = true;
+  stats.food = clamp(stats.food + 26, 0, 100);
+  stats.mood = clamp(stats.mood + 6, 0, 100);
+  stats.bond = clamp(stats.bond + 3, 0, 100);
+  updateHud();
+  fillBowl();
+  bowlGroup.visible = true;
+  playAct('standing');
+
+  let n = 0;
+  const iv = setInterval(() => {
+    const k = kibbleList.pop();
+    if (k) bowlGroup.remove(k);
+    n++;
+    if (n % 4 === 0) spawnEmoji('✨', dogHead, 1);
+    if (!kibbleList.length) clearInterval(iv);
+  }, 170);
+  const eatMs = KIBBLE_N * 170 + 250;
+  setTimeout(() => {
+    spawnEmoji('❤️', dogHead, 3);
+    playAct(baseAct);
+    setTimeout(() => { bowlGroup.visible = false; feeding = false; }, 1100);
+  }, eatMs);
+}
+
+function performOnce() {
+  if (busy) return;
+  busy = true;
+  stats.mood = clamp(stats.mood + 12, 0, 100);
+  stats.bond = clamp(stats.bond + 8, 0, 100);
+  stats.food = clamp(stats.food - 4, 0, 100);
+  updateHud();
+  const seq = [['standing', 950], ['shake', 950], ['rollover', 1600], ['play_dead', 1500], ['sitting', 1100]];
+  let i = 0;
+  const step = () => {
+    if (i >= seq.length) {
+      busy = false;
+      playAct(baseAct);
+      return;
+    }
+    const [k, d] = seq[i++];
+    playAct(k);
+    spawnEmoji(k === 'rollover' || k === 'play_dead' ? '🎉' : '⭐', dogHead, 2);
+    setTimeout(step, d);
+  };
+  step();
+}
+
+const rowPlay = document.getElementById('row-play');
+chip(rowPlay, '🤚 摸摸', petOnce).classList.add('big');
+chip(rowPlay, '🍖 喂食', feedOnce).classList.add('big2');
+chip(rowPlay, '🎪 表演', performOnce).classList.add('big3');
+
+// 直接点小狗也能摸
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = null;
+canvas.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', (e) => {
+  if (!downPos) return;
+  const dx = e.clientX - downPos.x, dy = e.clientY - downPos.y;
+  const moved = Math.hypot(dx, dy), dtms = performance.now() - downPos.t;
+  downPos = null;
+  if (moved > 9 || dtms > 500 || !dogModel) return;
+  pointer.x = (e.clientX / innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(dogModel, true);
+  if (hits.length) petOnce();
+});
 
 const rowExtra = document.getElementById('row-extra');
 chip(rowExtra, '⟲ 左转', () => { world.rotation.y += Math.PI / 12; });
@@ -255,6 +437,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
+let hudAcc = 0;
 let last = performance.now();
 renderer.setAnimationLoop((time, frame) => {
   const t = time / 1000;
@@ -263,6 +446,11 @@ renderer.setAnimationLoop((time, frame) => {
 
   if (mixer) mixer.update(dt);
   if (state.snowFall) updateSnow(dt, t);
+  updateFx(dt);
+  stats.food = clamp(stats.food - dt * 0.35, 0, 100);
+  stats.mood = clamp(stats.mood - dt * 0.12, 0, 100);
+  hudAcc += dt;
+  if (hudAcc > 0.5) { hudAcc = 0; updateHud(); }
 
   if (renderer.xr.isPresenting) {
     if (frame && hitTestSource) {

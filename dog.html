@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>柴犬 · 雪地小场景</title>
+<title>柴犬 · 宠物乐园</title>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js" } }
 </script>
@@ -20,6 +20,17 @@
   #hint { position:fixed; left:0; right:0; top:44px; display:flex; justify-content:center; align-items:center; gap:8px; color:#8fa6c8; font-size:12px; pointer-events:none; transition:opacity .4s; }
   #hint.hide { opacity:0; }
   #hintClose { pointer-events:auto; border:none; background:rgba(255,255,255,.12); color:#cfe0f5; font-size:11px; width:20px; height:20px; border-radius:50%; line-height:1; }
+  #hud { position:fixed; left:12px; top:76px; width:150px; pointer-events:none; }
+  .stat { display:flex; align-items:center; gap:6px; font-size:12px; margin:5px 0; color:#a9bcd8; }
+  .stat em { font-style:normal; width:18px; text-align:center; }
+  .stat i { flex:1; height:8px; background:rgba(255,255,255,.12); border-radius:99px; overflow:hidden; display:block; }
+  .stat b { display:block; height:100%; border-radius:99px; transition:width .35s; }
+  .stat.mood b { background:linear-gradient(90deg,#ff9db0,#ff5f7e); }
+  .stat.food b { background:linear-gradient(90deg,#ffc97a,#ff8a3d); }
+  .stat.bond b { background:linear-gradient(90deg,#9fe6c4,#4fd1a1); }
+  .chip.big { background:linear-gradient(#ffd1dc,#ff8fb0); color:#3a1420; border-color:transparent; font-weight:700; padding:9px 14px; }
+  .chip.big2 { background:linear-gradient(#ffe08a,#f5b93a); color:#2a1c05; border-color:transparent; font-weight:700; padding:9px 14px; }
+  .chip.big3 { background:linear-gradient(#c7f0b0,#7dd45a); color:#12240c; border-color:transparent; font-weight:700; padding:9px 14px; }
   #panel { position:fixed; left:0; right:0; bottom:0; padding:6px 10px calc(12px + env(safe-area-inset-bottom));
            background:linear-gradient(to top, rgba(4,8,16,.92) 60%, rgba(4,8,16,0)); display:flex; flex-direction:column; gap:7px; }
   #foldBtn { align-self:flex-end; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.08); color:#cfe0f5;
@@ -49,8 +60,13 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div id="top"><b>🐶 柴犬</b><span>拖动旋转 · 双指缩放</span><a id="helpBtn">AR 说明</a></div>
-<div id="hint"><span id="hintText">单指拖动旋转 · 下方切换动作 · 点「放到实景」进 AR</span><button id="hintClose">✕</button></div>
+<div id="top"><b>🐶 柴犬</b><span>摸摸 · 喂食 · 表演</span><a id="helpBtn">AR 说明</a></div>
+<div id="hint"><span id="hintText">点点小狗摸摸它 · 试试「喂食」「表演」 · 点「放到实景」进 AR</span><button id="hintClose">✕</button></div>
+<div id="hud">
+  <div class="stat mood"><em>❤</em><i><b id="barMood" style="width:68%"></b></i></div>
+  <div class="stat food"><em>🍖</em><i><b id="barFood" style="width:52%"></b></i></div>
+  <div class="stat bond"><em>🤝</em><i><b id="barBond" style="width:22%"></b></i></div>
+</div>
 <div id="help">
   <h3>手机 AR 使用说明</h3>
   <p>1. 手机连同一个 WiFi，用 <b>Chrome</b> 打开本页（局域网 https 版地址 <a href="https://192.168.0.108:7443/dog.html">https://192.168.0.108:7443/dog.html</a>）。</p>
@@ -64,6 +80,7 @@
 <div id="panel">
   <button id="foldBtn">收起 ▾</button>
   <div id="panelRows">
+    <div class="row" id="row-play"><span class="lbl">互动</span></div>
     <div class="row" id="row-acts"><span class="lbl">动作</span></div>
     <div class="row" id="row-extra"></div>
   </div>
