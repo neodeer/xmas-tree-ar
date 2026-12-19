@@ -69,7 +69,7 @@ const MODELS = {
   giftsOpen: './models/gifts-open.glb'
 };
 const groups = {};
-const TREE_SRC = { a: './models/tree-a.glb', b: './models/tree-b.glb', c: './models/tree-c.glb', d: './models/tree-d.glb' };
+const TREE_SRC = { a: './models/tree-a.glb', b: './models/tree-b.glb', c: './models/tree-c.glb', d: './models/tree-d.glb', e: './models/tree-e.glb' };
 const treeVariants = {};       // a/b/c/d -> 已加载的 Group
 let emGroups = [];             // [{ name, mats }] 自发光材质分组（按名字），随模型变化重建
 
@@ -167,6 +167,42 @@ function updateSnow(dt, t) {
   snowGeo.attributes.position.needsUpdate = true;
 }
 
+// ---------------- 视频同款树：闪光粒子 ----------------
+const SPK_N = 700;
+const spkPos = new Float32Array(SPK_N * 3);
+const spkPhase = new Float32Array(SPK_N);
+const spkCol = new Float32Array(SPK_N * 3);
+for (let i = 0; i < SPK_N; i++) {
+  const z = Math.random() * 2.15;
+  let maxR = Math.max(0.12, 0.66 * (1 - z / 2.12));
+  if (z < 0.4) maxR = 0.95;
+  const r = Math.pow(Math.random(), 0.7) * maxR;
+  const a = Math.random() * Math.PI * 2;
+  spkPos[i * 3] = Math.cos(a) * r;
+  spkPos[i * 3 + 1] = z + 0.02;
+  spkPos[i * 3 + 2] = Math.sin(a) * r;
+  spkPhase[i] = Math.random() * Math.PI * 2;
+}
+const spkGeo = new THREE.BufferGeometry();
+spkGeo.setAttribute('position', new THREE.BufferAttribute(spkPos, 3));
+spkGeo.setAttribute('color', new THREE.BufferAttribute(spkCol, 3));
+const sparkles = new THREE.Points(spkGeo, new THREE.PointsMaterial({
+  size: 0.032, vertexColors: true, transparent: true, opacity: 0.95,
+  depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+}));
+sparkles.visible = false;
+sparkles.frustumCulled = false;
+world.add(sparkles);
+
+function updateSparkles(t) {
+  const c = spkGeo.attributes.color.array;
+  for (let i = 0; i < SPK_N; i++) {
+    const v = 0.22 + 0.78 * Math.pow(Math.abs(Math.sin(t * 2.6 + spkPhase[i])), 2);
+    c[i * 3] = v * 0.82; c[i * 3 + 1] = v; c[i * 3 + 2] = v * 0.94;
+  }
+  spkGeo.attributes.color.needsUpdate = true;
+}
+
 // ---------------- 灯光闪烁 ----------------
 function setAllEmissive(fn) {
   emGroups.forEach((grp, idx) => {
@@ -259,7 +295,7 @@ for (const [key, label] of toggleDefs) {
 }
 
 const rowTree = document.getElementById('row-tree');
-const treeDefs = [['manual', '手工款'], ['a', 'A 写实'], ['b', 'B 装饰'], ['c', 'C 雪树'], ['d', 'D 经典']];
+const treeDefs = [['manual', '手工款'], ['a', 'A 写实'], ['b', 'B 装饰'], ['c', 'C 雪树'], ['d', 'D 经典'], ['e', '视频同款']];
 const treeBtns = {};
 for (const [key, label] of treeDefs) {
   treeBtns[key] = chip(rowTree, label, () => selectTree(key));
@@ -367,6 +403,7 @@ function applyState() {
   for (const [key] of treeDefs) treeBtns[key].classList.toggle('act', state.tree === key);
 
   snow.visible = state.snowFall;
+  sparkles.visible = (state.tree === 'e');
   world.scale.setScalar(state.scale);
 }
 
@@ -453,6 +490,7 @@ renderer.setAnimationLoop((time, frame) => {
 
   updateLights(t);
   if (state.snowFall) updateSnow(dt, t);
+  if (state.tree === 'e') updateSparkles(t);
 
   if (renderer.xr.isPresenting) {
     if (frame && hitTestSource) {
